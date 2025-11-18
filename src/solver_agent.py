@@ -232,7 +232,7 @@ if __name__ == "__main__":
     from openhands.sdk import RemoteWorkspace
     
     config = Config.from_env()
-    workspace = RemoteWorkspace(host="http://localhost:8000")
+    workspace = RemoteWorkspace(host="http://localhost:8000", working_dir="/workspace")
     
     # Example vulnerability for testing
     test_vuln = {
