@@ -41,14 +41,18 @@ export LLM_API_KEY="your_anthropic_api_key_here"
 
 ### Prerequisites
 
-1. **Start OpenHands Agent Server**: The system requires an OpenHands agent server running at `localhost:8000`
+1. **Test the System**: Run the test script to verify everything is working
    ```bash
-   # Install OpenHands SDK if not already installed
-   pip install openhands-sdk
-   
-   # Start the agent server
+   python test_system.py
+   ```
+
+2. **OpenHands Agent Server** (Optional): For optimal performance, start an agent server
+   ```bash
+   # If available, start the agent server
    openhands-agent-server --port 8000
    ```
+   
+   **Note**: The system automatically falls back to LocalWorkspace if no agent server is available.
 
 2. **Set Environment Variables**:
    ```bash

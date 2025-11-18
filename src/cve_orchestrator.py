@@ -11,10 +11,12 @@ from typing import List, Dict, Any
 # Add the project root to the Python path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from openhands.sdk import RemoteWorkspace
+from openhands.sdk import RemoteWorkspace, LocalWorkspace
 from config.config import Config
 from src.scanner_agent import CVEScanner
 from src.solver_agent import ParallelCVESolver
+import tempfile
+import requests
 
 
 class CVEOrchestrator:
@@ -22,7 +24,23 @@ class CVEOrchestrator:
     
     def __init__(self, config: Config, workspace_host: str = "http://localhost:8000"):
         self.config = config
-        self.workspace = RemoteWorkspace(host=workspace_host)
+        
+        # Try to use RemoteWorkspace, fallback to LocalWorkspace
+        try:
+            # Check if agent server is available
+            response = requests.get(f"{workspace_host}/health", timeout=5)
+            if response.status_code == 200:
+                self.workspace = RemoteWorkspace(host=workspace_host, working_dir="/workspace")
+                print(f"✅ Connected to OpenHands agent server at {workspace_host}")
+            else:
+                raise Exception("Agent server not healthy")
+        except Exception as e:
+            print(f"⚠️  Could not connect to agent server at {workspace_host}: {e}")
+            print("🔄 Falling back to LocalWorkspace")
+            temp_dir = tempfile.mkdtemp(prefix="cve_workspace_")
+            self.workspace = LocalWorkspace(working_dir=temp_dir)
+            print(f"✅ Using LocalWorkspace at {temp_dir}")
+        
         self.scanner = CVEScanner(config, self.workspace)
         self.solver = ParallelCVESolver(config, self.workspace)
         
