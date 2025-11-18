@@ -82,7 +82,6 @@ class CVESolver:
             conversation = Conversation(
                 agent=agent,
                 workspace=self.workspace,
-                working_dir=solver_dir,
             )
             
             # Create fix instructions

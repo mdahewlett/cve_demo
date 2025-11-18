@@ -114,6 +114,14 @@ class CVEOrchestrator:
                 "duration_seconds": scan_duration,
                 "vulnerabilities": []
             }
+            results["summary"] = {
+                "overall_success": False,
+                "scan_success": False,
+                "remediation_success": False,
+                "total_vulnerabilities": 0,
+                "successful_fixes": 0,
+                "failed_fixes": 0
+            }
             print(f"❌ Scan failed after {scan_duration:.1f}s: {e}")
             return results
         

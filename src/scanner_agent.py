@@ -73,7 +73,6 @@ class CVEScanner:
             conversation = Conversation(
                 agent=agent,
                 workspace=self.workspace,
-                working_dir=scanner_dir,
             )
             
             # Send scanning instructions to the agent
