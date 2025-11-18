@@ -125,9 +125,12 @@ class CVEScanner:
             
             # Retrieve the vulnerabilities file
             try:
-                result = self.workspace.read_file(f"{scanner_dir}/{self.config.vulnerabilities_file}")
-                vulnerabilities = json.loads(result)
-                print(f"Successfully loaded {len(vulnerabilities)} vulnerabilities from file")
+                result = self.workspace.execute_command(f"cat {scanner_dir}/{self.config.vulnerabilities_file}")
+                if result.exit_code == 0:
+                    vulnerabilities = json.loads(result.stdout)
+                    print(f"Successfully loaded {len(vulnerabilities)} vulnerabilities from file")
+                else:
+                    raise Exception(f"Failed to read file: {result.stderr}")
             except Exception as e:
                 print(f"Error reading vulnerabilities file: {e}")
                 
@@ -150,9 +153,12 @@ class CVEScanner:
                 
                 # Try to read the file again after the second attempt
                 try:
-                    result = self.workspace.read_file(f"{scanner_dir}/{self.config.vulnerabilities_file}")
-                    vulnerabilities = json.loads(result)
-                    print(f"Successfully loaded {len(vulnerabilities)} vulnerabilities from file after retry")
+                    result = self.workspace.execute_command(f"cat {scanner_dir}/{self.config.vulnerabilities_file}")
+                    if result.exit_code == 0:
+                        vulnerabilities = json.loads(result.stdout)
+                        print(f"Successfully loaded {len(vulnerabilities)} vulnerabilities from file after retry")
+                    else:
+                        raise Exception(f"Failed to read file: {result.stderr}")
                 except Exception as retry_error:
                     print(f"Still could not read vulnerabilities file after retry: {retry_error}")
                     vulnerabilities = []
