@@ -26,7 +26,7 @@ class CVESolver:
             base_url=config.llm_base_url,
         )
         
-    def solve_vulnerability(self, vulnerability: Dict[str, Any], repo_url: str, port_offset: int = 0) -> Dict[str, Any]:
+    def solve_vulnerability(self, vulnerability: Dict[str, Any], repo_url: str, port_offset: int = 0, activity_callback=None) -> Dict[str, Any]:
         """
         Attempt to fix a specific vulnerability.
         
@@ -53,9 +53,13 @@ class CVESolver:
         
         try:
             # Create solver directory
+            if activity_callback:
+                activity_callback("Setting up workspace")
             self.workspace.execute_command(f"mkdir -p {solver_dir}")
             
             # Clone repository to workspace
+            if activity_callback:
+                activity_callback("Cloning repository")
             github_token = os.getenv('GITHUB_TOKEN')
             if github_token and 'github.com' in repo_url:
                 # Use token for GitHub repositories
@@ -74,6 +78,8 @@ class CVESolver:
                 return result
             
             # Create agent with default tools
+            if activity_callback:
+                activity_callback("Initializing AI agent")
             agent = Agent(
                 llm=self.llm,
                 tools=get_default_tools(enable_browser=False),
@@ -118,16 +124,25 @@ class CVESolver:
             Repository to fix: {repo_dir}
             """
             
+            if activity_callback:
+                activity_callback("Analyzing vulnerability and implementing fix")
             conversation.send_message(fix_message)
             conversation.run()
             
             # Try to get the fix summary
+            if activity_callback:
+                activity_callback("Generating fix summary")
             try:
-                fix_summary = self.workspace.read_file(f"{solver_dir}/fix_summary.txt")
-                result["fix_summary"] = fix_summary
-                result["status"] = "completed"
+                result_cmd = self.workspace.execute_command(f"cat {solver_dir}/fix_summary.txt")
+                if result_cmd.exit_code == 0:
+                    result["fix_summary"] = result_cmd.stdout
+                    result["status"] = "completed"
+                else:
+                    raise Exception("Fix summary file not found")
             except Exception:
                 # Ask agent to provide summary directly
+                if activity_callback:
+                    activity_callback("Requesting fix summary from agent")
                 conversation.send_message(
                     "Please provide a brief summary of the changes you made to fix this vulnerability."
                 )
@@ -173,8 +188,9 @@ class ParallelCVESolver:
         completed_count = 0
         total_count = len(vulnerabilities)
         
-        # Status tracking
+        # Status tracking with agent activities
         status_lock = threading.Lock()
+        agent_activities = {}  # agent_id -> latest_activity
         
         def update_status():
             """Print status updates every few seconds."""
@@ -182,6 +198,12 @@ class ParallelCVESolver:
                 time.sleep(self.config.status_update_interval)
                 with status_lock:
                     print(f"CVE Remediation Progress: {completed_count}/{total_count} completed")
+                    # Show agent activities
+                    if agent_activities:
+                        print("Agent Activities:")
+                        for agent_id, activity in agent_activities.items():
+                            status_icon = "🔧" if activity["status"] == "working" else "✅" if activity["status"] == "completed" else "❌"
+                            print(f"  {status_icon} {agent_id}: {activity['action']} ({activity['cve_id']})")
         
         # Start status update thread
         status_thread = threading.Thread(target=update_status, daemon=True)
@@ -190,13 +212,40 @@ class ParallelCVESolver:
         def solve_single_vulnerability(vuln_data):
             """Solve a single vulnerability."""
             vuln, index = vuln_data
-            solver = CVESolver(self.config, f"solver_{index}", self.workspace)
-            result = solver.solve_vulnerability(vuln, repo_url, port_offset=index)
+            agent_id = f"solver_{index}"
+            cve_id = vuln.get('id', 'unknown')
+            
+            # Update agent activity - starting
+            with status_lock:
+                agent_activities[agent_id] = {
+                    "status": "working",
+                    "action": "Starting vulnerability analysis",
+                    "cve_id": cve_id
+                }
+            
+            solver = CVESolver(self.config, agent_id, self.workspace)
+            
+            # Create a wrapper to track progress
+            def update_activity(action):
+                with status_lock:
+                    agent_activities[agent_id] = {
+                        "status": "working",
+                        "action": action,
+                        "cve_id": cve_id
+                    }
+            
+            # Pass the activity callback to track progress
+            result = solver.solve_vulnerability(vuln, repo_url, port_offset=index, activity_callback=update_activity)
             
             nonlocal completed_count
             with status_lock:
                 completed_count += 1
-                print(f"Completed vulnerability {vuln.get('id', 'unknown')} ({completed_count}/{total_count})")
+                agent_activities[agent_id] = {
+                    "status": "completed" if result.get("status") in ["completed", "completed_no_summary"] else "failed",
+                    "action": "Finished" if result.get("status") in ["completed", "completed_no_summary"] else "Failed",
+                    "cve_id": cve_id
+                }
+                print(f"Completed vulnerability {cve_id} ({completed_count}/{total_count})")
             
             return result
         
