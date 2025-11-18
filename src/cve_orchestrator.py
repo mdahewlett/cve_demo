@@ -11,6 +11,10 @@ from typing import List, Dict, Any
 # Add the project root to the Python path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# Configure silent logging before importing OpenHands components
+from src.utils.logging_config import configure_silent_logging
+configure_silent_logging()
+
 from openhands.sdk import RemoteWorkspace, LocalWorkspace
 from config.config import Config
 from src.scanner_agent import CVEScanner

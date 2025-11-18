@@ -73,6 +73,7 @@ class CVEScanner:
             conversation = Conversation(
                 agent=agent,
                 workspace=self.workspace,
+                visualizer=None,
             )
             
             # Send scanning instructions to the agent
@@ -98,6 +99,7 @@ class CVEScanner:
             Repository to scan: {repo_dir}
             """
             
+            # Run the conversation (now silent due to SilentVisualizer)
             conversation.send_message(scan_message)
             conversation.run()
             
