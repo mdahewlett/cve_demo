@@ -6,9 +6,11 @@ An automated system for scanning repositories for CVEs (Common Vulnerabilities a
 
 - **Automated CVE Scanning**: Uses Trivy to scan repositories for vulnerabilities
 - **Parallel Remediation**: Deploys multiple AI agents in parallel to fix vulnerabilities
+- **Automated Pull Requests**: Each agent creates a PR for their vulnerability fix
 - **Docker Isolation**: Each agent runs in its own Docker workspace for safety
 - **Configurable Concurrency**: Control the number of parallel agents
-- **Status Updates**: Real-time progress updates every 5 seconds
+- **Real-time Status Updates**: Progress updates every 5 seconds with detailed agent activities
+- **GitHub Integration**: Automatic branch creation, commits, and PR generation
 - **Comprehensive Reporting**: Detailed JSON reports of scan results and fixes
 
 ## Architecture
@@ -112,6 +114,29 @@ export VULNERABILITIES_FILE="vulnerabilities.json"       # Default filename
 ```bash
 # Use 5 parallel agents with faster status updates
 MAX_PARALLEL_AGENTS=5 STATUS_UPDATE_INTERVAL=3 python cve_scan.py https://github.com/user/repo.git
+```
+
+## Pull Request Workflow
+
+Each solver agent automatically creates a pull request for their vulnerability fix:
+
+1. **Branch Creation**: Agent creates a new branch named `fix-{cve-id}`
+2. **Implementation**: Agent implements the vulnerability fix
+3. **Commit**: Changes are committed with a descriptive message
+4. **Push**: Branch is pushed to the remote repository
+5. **PR Creation**: Pull request is opened with:
+   - Title: `Fix {CVE-ID}: {Vulnerability Title}`
+   - Description: Includes vulnerability details, changes made, and testing notes
+
+### GitHub Token Requirements
+
+For PR creation to work, you need:
+- A GitHub token with repository write permissions
+- Set the `GITHUB_TOKEN` environment variable
+- The token must have access to the target repository
+
+```bash
+export GITHUB_TOKEN="ghp_your_github_token_here"
 ```
 
 ## Output Files
