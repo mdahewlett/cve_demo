@@ -2,31 +2,23 @@
 
 import json
 import os
-import platform
+import uuid
 from typing import Dict, Any, Optional
 
 from pydantic import SecretStr
-from openhands.sdk import LLM, Agent, Conversation
+from openhands.sdk import LLM, Agent, Conversation, RemoteWorkspace
 from openhands.tools.preset.default import get_default_tools
-from openhands.workspace import DockerWorkspace
 
 from config.config import Config
-
-
-def detect_platform():
-    """Detects the correct Docker platform string."""
-    machine = platform.machine().lower()
-    if "arm" in machine or "aarch64" in machine:
-        return "linux/arm64"
-    return "linux/amd64"
 
 
 class CVESolver:
     """CVE Solver for fixing individual vulnerabilities."""
     
-    def __init__(self, config: Config, agent_id: str):
+    def __init__(self, config: Config, agent_id: str, workspace: RemoteWorkspace):
         self.config = config
         self.agent_id = agent_id
+        self.workspace = workspace
         self.llm = LLM(
             usage_id=f"cve_solver_{agent_id}",
             model=config.llm_model,
@@ -34,14 +26,14 @@ class CVESolver:
             base_url=config.llm_base_url,
         )
         
-    def solve_vulnerability(self, vulnerability: Dict[str, Any], repo_path: str, port_offset: int = 0) -> Dict[str, Any]:
+    def solve_vulnerability(self, vulnerability: Dict[str, Any], repo_url: str, port_offset: int = 0) -> Dict[str, Any]:
         """
         Attempt to fix a specific vulnerability.
         
         Args:
             vulnerability: Vulnerability data from scanner
-            repo_path: Path to the repository
-            port_offset: Port offset for Docker workspace
+            repo_url: Git URL of the repository
+            port_offset: Port offset (unused with shared workspace)
             
         Returns:
             Dictionary with fix results
@@ -55,84 +47,102 @@ class CVESolver:
             "fix_summary": ""
         }
         
+        # Create unique directory for this solver
+        solver_dir = f"/workspace/solver_{self.agent_id}_{uuid.uuid4().hex[:8]}"
+        repo_dir = f"{solver_dir}/repo"
+        
         try:
-            with DockerWorkspace(
-                base_image=self.config.base_image,
-                host_port=self.config.host_port_start + port_offset,
-                platform=detect_platform(),
-            ) as workspace:
-                
-                # Create agent with default tools
-                agent = Agent(
-                    llm=self.llm,
-                    tools=get_default_tools(enable_browser=False),
+            # Create solver directory
+            self.workspace.execute_command(f"mkdir -p {solver_dir}")
+            
+            # Clone repository to workspace
+            github_token = os.getenv('GITHUB_TOKEN')
+            if github_token and 'github.com' in repo_url:
+                # Use token for GitHub repositories
+                if repo_url.startswith('https://github.com/'):
+                    auth_url = repo_url.replace('https://github.com/', f'https://{github_token}@github.com/')
+                else:
+                    auth_url = repo_url
+                clone_result = self.workspace.execute_command(f"cd {solver_dir} && git clone {auth_url} repo")
+            else:
+                # Clone without authentication for public repos
+                clone_result = self.workspace.execute_command(f"cd {solver_dir} && git clone {repo_url} repo")
+            
+            if clone_result.exit_code != 0:
+                print(f"Failed to clone repository: {clone_result.stderr}")
+                result["error"] = f"Failed to clone repository: {clone_result.stderr}"
+                return result
+            
+            # Create agent with default tools
+            agent = Agent(
+                llm=self.llm,
+                tools=get_default_tools(enable_browser=False),
+            )
+            
+            conversation = Conversation(
+                agent=agent,
+                workspace=self.workspace,
+                working_dir=solver_dir,
+            )
+            
+            # Create fix instructions
+            fix_message = f"""
+            You are a CVE remediation specialist. Your task is to fix the following vulnerability:
+            
+            **Vulnerability Details:**
+            - ID: {vulnerability.get('id', 'N/A')}
+            - Severity: {vulnerability.get('severity', 'N/A')}
+            - Title: {vulnerability.get('title', 'N/A')}
+            - Description: {vulnerability.get('description', 'N/A')}
+            - Affected Files: {vulnerability.get('affected_files', [])}
+            - Fix Recommendation: {vulnerability.get('fix_recommendation', 'N/A')}
+            
+            **Your objectives:**
+            1. Analyze the vulnerability in the repository at {repo_dir}
+            2. Implement the most appropriate fix (update dependencies, patch code, etc.)
+            3. Verify the fix doesn't break existing functionality
+            4. Document the changes made
+            5. Create a summary of the fix in {solver_dir}/fix_summary.txt
+            
+            **Important guidelines:**
+            - Make minimal, targeted changes
+            - Preserve existing functionality
+            - Update package.json, requirements.txt, or similar dependency files as needed
+            - Test changes when possible
+            - If the fix requires manual intervention, document the steps needed
+            
+            Focus on practical, implementable solutions. If you cannot fully automate the fix, 
+            provide clear instructions for manual remediation.
+            
+            You are working in directory: {solver_dir}
+            Repository to fix: {repo_dir}
+            """
+            
+            conversation.send_message(fix_message)
+            conversation.run()
+            
+            # Try to get the fix summary
+            try:
+                fix_summary = self.workspace.read_file(f"{solver_dir}/fix_summary.txt")
+                result["fix_summary"] = fix_summary
+                result["status"] = "completed"
+            except Exception:
+                # Ask agent to provide summary directly
+                conversation.send_message(
+                    "Please provide a brief summary of the changes you made to fix this vulnerability."
                 )
-                
-                conversation = Conversation(
-                    agent=agent,
-                    workspace=workspace,
-                )
-                
-                # Copy repository to workspace
-                if os.path.exists(repo_path):
-                    workspace.copy_to(repo_path, "/workspace/repo")
-                
-                # Create fix instructions
-                fix_message = f"""
-                You are a CVE remediation specialist. Your task is to fix the following vulnerability:
-                
-                **Vulnerability Details:**
-                - ID: {vulnerability.get('id', 'N/A')}
-                - Severity: {vulnerability.get('severity', 'N/A')}
-                - Title: {vulnerability.get('title', 'N/A')}
-                - Description: {vulnerability.get('description', 'N/A')}
-                - Affected Files: {vulnerability.get('affected_files', [])}
-                - Fix Recommendation: {vulnerability.get('fix_recommendation', 'N/A')}
-                
-                **Your objectives:**
-                1. Analyze the vulnerability in the repository at /workspace/repo
-                2. Implement the most appropriate fix (update dependencies, patch code, etc.)
-                3. Verify the fix doesn't break existing functionality
-                4. Document the changes made
-                5. Create a summary of the fix in /workspace/fix_summary.txt
-                
-                **Important guidelines:**
-                - Make minimal, targeted changes
-                - Preserve existing functionality
-                - Update package.json, requirements.txt, or similar dependency files as needed
-                - Test changes when possible
-                - If the fix requires manual intervention, document the steps needed
-                
-                Focus on practical, implementable solutions. If you cannot fully automate the fix, 
-                provide clear instructions for manual remediation.
-                """
-                
-                conversation.send_message(fix_message)
                 conversation.run()
-                
-                # Try to get the fix summary
-                try:
-                    fix_summary = workspace.read_file("/workspace/fix_summary.txt")
-                    result["fix_summary"] = fix_summary
-                    result["status"] = "completed"
-                except Exception:
-                    # Ask agent to provide summary directly
-                    conversation.send_message(
-                        "Please provide a brief summary of the changes you made to fix this vulnerability."
-                    )
-                    conversation.run()
-                    result["status"] = "completed_no_summary"
-                
-                # Copy back any changes to the original repository
-                try:
-                    workspace.copy_from("/workspace/repo", repo_path)
-                    result["changes_made"].append("Repository files updated")
-                except Exception as e:
-                    result["error"] = f"Failed to copy changes back: {str(e)}"
+                result["status"] = "completed_no_summary"
                     
         except Exception as e:
             result["error"] = str(e)
             result["status"] = "failed"
+        finally:
+            # Clean up solver directory
+            try:
+                self.workspace.execute_command(f"rm -rf {solver_dir}")
+            except Exception:
+                pass
             
         return result
 
@@ -140,16 +150,17 @@ class CVESolver:
 class ParallelCVESolver:
     """Manages multiple CVE solver agents running in parallel."""
     
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, workspace: RemoteWorkspace):
         self.config = config
+        self.workspace = workspace
         
-    def solve_vulnerabilities(self, vulnerabilities: list, repo_path: str) -> list:
+    def solve_vulnerabilities(self, vulnerabilities: list, repo_url: str) -> list:
         """
         Solve multiple vulnerabilities in parallel.
         
         Args:
             vulnerabilities: List of vulnerability dictionaries
-            repo_path: Path to the repository
+            repo_url: Git URL of the repository
             
         Returns:
             List of fix results
@@ -179,8 +190,8 @@ class ParallelCVESolver:
         def solve_single_vulnerability(vuln_data):
             """Solve a single vulnerability."""
             vuln, index = vuln_data
-            solver = CVESolver(self.config, f"solver_{index}")
-            result = solver.solve_vulnerability(vuln, repo_path, port_offset=index)
+            solver = CVESolver(self.config, f"solver_{index}", self.workspace)
+            result = solver.solve_vulnerability(vuln, repo_url, port_offset=index)
             
             nonlocal completed_count
             with status_lock:
@@ -218,7 +229,10 @@ class ParallelCVESolver:
 
 if __name__ == "__main__":
     # Test the solver
+    from openhands.sdk import RemoteWorkspace
+    
     config = Config.from_env()
+    workspace = RemoteWorkspace(host="http://localhost:8000")
     
     # Example vulnerability for testing
     test_vuln = {
@@ -230,6 +244,6 @@ if __name__ == "__main__":
         "fix_recommendation": "Update dependency to latest version"
     }
     
-    solver = CVESolver(config, "test_solver")
-    result = solver.solve_vulnerability(test_vuln, ".")
+    solver = CVESolver(config, "test_solver", workspace)
+    result = solver.solve_vulnerability(test_vuln, "https://github.com/example/repo.git")
     print(json.dumps(result, indent=2))

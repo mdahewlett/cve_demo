@@ -11,6 +11,7 @@ from typing import List, Dict, Any
 # Add the project root to the Python path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from openhands.sdk import RemoteWorkspace
 from config.config import Config
 from src.scanner_agent import CVEScanner
 from src.solver_agent import ParallelCVESolver
@@ -19,17 +20,18 @@ from src.solver_agent import ParallelCVESolver
 class CVEOrchestrator:
     """Main orchestrator for the CVE scanning and remediation system."""
     
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, workspace_host: str = "http://localhost:8000"):
         self.config = config
-        self.scanner = CVEScanner(config)
-        self.solver = ParallelCVESolver(config)
+        self.workspace = RemoteWorkspace(host=workspace_host)
+        self.scanner = CVEScanner(config, self.workspace)
+        self.solver = ParallelCVESolver(config, self.workspace)
         
-    def run_full_pipeline(self, repo_path: str, scan_only: bool = False) -> Dict[str, Any]:
+    def run_full_pipeline(self, repo_url: str, scan_only: bool = False) -> Dict[str, Any]:
         """
         Run the complete CVE scanning and remediation pipeline.
         
         Args:
-            repo_path: Path to the repository to scan and fix
+            repo_url: Git URL of the repository to scan and fix
             scan_only: If True, only perform scanning without remediation
             
         Returns:
@@ -38,13 +40,13 @@ class CVEOrchestrator:
         print("=" * 80)
         print("CVE SCANNING AND REMEDIATION SYSTEM")
         print("=" * 80)
-        print(f"Repository: {repo_path}")
+        print(f"Repository: {repo_url}")
         print(f"Max parallel agents: {self.config.max_parallel_agents}")
         print(f"Status update interval: {self.config.status_update_interval}s")
         print("=" * 80)
         
         results = {
-            "repo_path": repo_path,
+            "repo_url": repo_url,
             "scan_results": {},
             "remediation_results": {},
             "summary": {}
@@ -57,10 +59,10 @@ class CVEOrchestrator:
         start_time = time.time()
         try:
             print("Starting vulnerability scan...")
-            vulnerabilities = self.scanner.scan_repository(repo_path)
+            vulnerabilities = self.scanner.scan_repository(repo_url)
             
             # Save vulnerabilities to file
-            vuln_file_path = os.path.join(repo_path, self.config.vulnerabilities_file)
+            vuln_file_path = self.config.vulnerabilities_file
             self.scanner.save_vulnerabilities(vulnerabilities, vuln_file_path)
             
             scan_duration = time.time() - start_time
@@ -107,7 +109,7 @@ class CVEOrchestrator:
                 print(f"Starting remediation of {len(vulnerabilities)} vulnerabilities...")
                 print(f"Using {self.config.max_parallel_agents} parallel agents")
                 
-                fix_results = self.solver.solve_vulnerabilities(vulnerabilities, repo_path)
+                fix_results = self.solver.solve_vulnerabilities(vulnerabilities, repo_url)
                 
                 remediation_duration = time.time() - start_time
                 
@@ -209,20 +211,25 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Scan and fix vulnerabilities in current directory
-  python cve_orchestrator.py .
+  # Scan and fix vulnerabilities in a GitHub repository
+  python cve_scan.py https://github.com/user/repo.git
   
   # Scan only (no remediation)
-  python cve_orchestrator.py /path/to/repo --scan-only
+  python cve_scan.py https://github.com/user/repo.git --scan-only
   
   # Use custom configuration
-  MAX_PARALLEL_AGENTS=5 python cve_orchestrator.py /path/to/repo
+  MAX_PARALLEL_AGENTS=5 python cve_scan.py https://github.com/user/repo.git
+  
+Environment Variables:
+  LLM_API_KEY: Required - Your LLM API key (e.g., Anthropic API key)
+  GITHUB_TOKEN: Optional - GitHub token for private repositories
+  MAX_PARALLEL_AGENTS: Optional - Number of parallel solver agents (default: 3)
         """
     )
     
     parser.add_argument(
-        "repo_path",
-        help="Path to the repository to scan and fix"
+        "repo_url",
+        help="Git URL of the repository to scan and fix (e.g., https://github.com/user/repo.git)"
     )
     
     parser.add_argument(
@@ -232,15 +239,17 @@ Examples:
     )
     
     parser.add_argument(
-        "--config-file",
-        help="Path to custom configuration file (not implemented yet)"
+        "--workspace-host",
+        default="http://localhost:8000",
+        help="OpenHands agent server URL (default: http://localhost:8000)"
     )
     
     args = parser.parse_args()
     
-    # Validate repository path
-    if not os.path.exists(args.repo_path):
-        print(f"❌ Error: Repository path '{args.repo_path}' does not exist")
+    # Validate repository URL
+    if not (args.repo_url.startswith('http://') or args.repo_url.startswith('https://') or args.repo_url.startswith('git@')):
+        print(f"❌ Error: Repository URL '{args.repo_url}' must be a valid Git URL")
+        print("Examples: https://github.com/user/repo.git or git@github.com:user/repo.git")
         sys.exit(1)
     
     # Load configuration
@@ -259,9 +268,9 @@ Examples:
     
     # Run the orchestrator
     try:
-        orchestrator = CVEOrchestrator(config)
+        orchestrator = CVEOrchestrator(config, workspace_host=args.workspace_host)
         results = orchestrator.run_full_pipeline(
-            repo_path=os.path.abspath(args.repo_path),
+            repo_url=args.repo_url,
             scan_only=args.scan_only
         )
         

@@ -39,23 +39,47 @@ export LLM_API_KEY="your_anthropic_api_key_here"
 
 ## Usage
 
+### Prerequisites
+
+1. **Start OpenHands Agent Server**: The system requires an OpenHands agent server running at `localhost:8000`
+   ```bash
+   # Install OpenHands SDK if not already installed
+   pip install openhands-sdk
+   
+   # Start the agent server
+   openhands-agent-server --port 8000
+   ```
+
+2. **Set Environment Variables**:
+   ```bash
+   export LLM_API_KEY="your_anthropic_api_key_here"
+   export GITHUB_TOKEN="your_github_token_here"  # Optional, for private repos
+   ```
+
 ### Basic Usage
 
-Scan and fix vulnerabilities in the current directory:
+Scan and fix vulnerabilities in a GitHub repository:
 ```bash
-python cve_scan.py .
+python cve_scan.py https://github.com/user/repo.git
 ```
 
-Scan and fix vulnerabilities in a specific repository:
+Scan and fix vulnerabilities in a GitLab repository:
 ```bash
-python cve_scan.py /path/to/your/repo
+python cve_scan.py https://gitlab.com/user/repo.git
 ```
 
 ### Scan Only Mode
 
 To only scan for vulnerabilities without attempting fixes:
 ```bash
-python cve_scan.py /path/to/repo --scan-only
+python cve_scan.py https://github.com/user/repo.git --scan-only
+```
+
+### Custom Workspace Host
+
+To use a different OpenHands agent server:
+```bash
+python cve_scan.py https://github.com/user/repo.git --workspace-host http://localhost:8001
 ```
 
 ### Configuration
@@ -72,9 +96,8 @@ export LLM_BASE_URL="https://api.anthropic.com"          # Optional
 export MAX_PARALLEL_AGENTS=3                             # Default: 3
 export STATUS_UPDATE_INTERVAL=5                          # Default: 5 seconds
 
-# Docker Configuration
-export BASE_IMAGE="nikolaik/python-nodejs:python3.12-nodejs22"  # Default
-export HOST_PORT_START=8020                              # Default: 8020
+# GitHub Configuration (optional)
+export GITHUB_TOKEN="your_github_token"                  # For private repositories
 
 # Output Configuration
 export VULNERABILITIES_FILE="vulnerabilities.json"       # Default filename
@@ -84,7 +107,7 @@ export VULNERABILITIES_FILE="vulnerabilities.json"       # Default filename
 
 ```bash
 # Use 5 parallel agents with faster status updates
-MAX_PARALLEL_AGENTS=5 STATUS_UPDATE_INTERVAL=3 python cve_scan.py /path/to/repo
+MAX_PARALLEL_AGENTS=5 STATUS_UPDATE_INTERVAL=3 python cve_scan.py https://github.com/user/repo.git
 ```
 
 ## Output Files
@@ -101,7 +124,7 @@ The system generates several output files:
 ================================================================================
 CVE SCANNING AND REMEDIATION SYSTEM
 ================================================================================
-Repository: /path/to/your/repo
+Repository: https://github.com/user/repo.git
 Max parallel agents: 3
 Status update interval: 5s
 ================================================================================
