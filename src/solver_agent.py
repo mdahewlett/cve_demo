@@ -91,6 +91,11 @@ class CVESolver:
                 visualizer=None,
             )
             
+            # Set up environment variables for the agent
+            github_token = os.getenv('GITHUB_TOKEN')
+            if github_token:
+                self.workspace.execute_command(f"export GITHUB_TOKEN={github_token}")
+            
             # Create fix instructions
             fix_message = f"""
             You are a CVE remediation specialist. Your task is to fix the following vulnerability:
@@ -109,6 +114,7 @@ class CVESolver:
             3. Verify the fix doesn't break existing functionality
             4. Document the changes made
             5. Create a summary of the fix in {solver_dir}/fix_summary.txt
+            6. Create a pull request with your changes
             
             **Important guidelines:**
             - Make minimal, targeted changes
@@ -116,6 +122,20 @@ class CVESolver:
             - Update package.json, requirements.txt, or similar dependency files as needed
             - Test changes when possible
             - If the fix requires manual intervention, document the steps needed
+            
+            **Pull Request Requirements:**
+            - Create a new branch named "fix-{vulnerability.get('id', 'cve').lower()}"
+            - Commit your changes with a descriptive message
+            - Push the branch to the remote repository
+            - Create a pull request with:
+              - Title: "Fix {vulnerability.get('id', 'CVE')}: {vulnerability.get('title', 'Security vulnerability')}"
+              - Description: Include vulnerability details, changes made, and testing notes
+            
+            **Git Configuration:**
+            - The repository is already cloned at {repo_dir}
+            - GITHUB_TOKEN environment variable is available for authentication
+            - Configure git user: git config user.name "CVE-Fix-Bot" && git config user.email "cve-fix-bot@security.local"
+            - Use authenticated URLs for pushing: git remote set-url origin https://$GITHUB_TOKEN@github.com/owner/repo.git
             
             Focus on practical, implementable solutions. If you cannot fully automate the fix, 
             provide clear instructions for manual remediation.
@@ -131,7 +151,7 @@ class CVESolver:
             
             # Try to get the fix summary
             if activity_callback:
-                activity_callback("Generating fix summary")
+                activity_callback("Generating fix summary and creating PR")
             try:
                 result_cmd = self.workspace.execute_command(f"cat {solver_dir}/fix_summary.txt")
                 if result_cmd.exit_code == 0:
@@ -148,6 +168,18 @@ class CVESolver:
                 )
                 conversation.run()
                 result["status"] = "completed_no_summary"
+            
+            # Final step - ensure PR creation
+            if activity_callback:
+                activity_callback("Finalizing pull request")
+            conversation.send_message(
+                f"Please ensure you have created a pull request for your fix. If you haven't already, please:\n"
+                f"1. Create and checkout a new branch named 'fix-{vulnerability.get('id', 'cve').lower()}'\n"
+                f"2. Commit your changes with a descriptive message\n"
+                f"3. Push the branch to the remote repository\n"
+                f"4. Create a pull request with title 'Fix {vulnerability.get('id', 'CVE')}: {vulnerability.get('title', 'Security vulnerability')}'"
+            )
+            conversation.run()
                     
         except Exception as e:
             result["error"] = str(e)
