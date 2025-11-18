@@ -1,0 +1,5 @@
+# Python dependencies with known vulnerabilities
+Django==2.1.0
+requests==2.18.0
+Pillow==5.2.0
+PyYAML==3.13
