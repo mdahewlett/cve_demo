@@ -7,9 +7,62 @@ from typing import Dict, Any, Optional
 
 from pydantic import SecretStr
 from openhands.sdk import LLM, Agent, Conversation, RemoteWorkspace
+from openhands.sdk.event.llm_convertible import ActionEvent
 from openhands.tools.preset.default import get_default_tools
 
 from config.config import Config
+
+
+def get_latest_action_description(conversation: Conversation) -> str:
+    """Extract the most recent action from conversation events and format it as a one-line description."""
+    try:
+        events = conversation.state.events
+        # Find the most recent ActionEvent
+        for event in reversed(events):
+            if isinstance(event, ActionEvent) and event.action:
+                action = event.action
+                tool_name = event.tool_name
+                
+                # Format based on tool type
+                if tool_name == "file_editor":
+                    command = getattr(action, 'command', '')
+                    path = getattr(action, 'path', '')
+                    if command == 'view':
+                        return f"Viewing file {path}"
+                    elif command == 'create':
+                        return f"Creating file {path}"
+                    elif command == 'str_replace':
+                        return f"Editing file {path}"
+                    elif command == 'insert':
+                        return f"Inserting into file {path}"
+                    else:
+                        return f"File operation on {path}"
+                        
+                elif tool_name == "terminal":
+                    command = getattr(action, 'command', '')
+                    if command:
+                        # Truncate long commands
+                        cmd_preview = command[:50] + "..." if len(command) > 50 else command
+                        return f"Running: {cmd_preview}"
+                    else:
+                        return "Running terminal command"
+                        
+                elif tool_name == "task_tracker":
+                    return "Updating task tracker"
+                    
+                elif tool_name == "browser_use":
+                    return "Using browser"
+                    
+                else:
+                    # Generic fallback
+                    return f"Using {tool_name}"
+                    
+        # No ActionEvent found
+        return "Starting analysis"
+        
+    except Exception:
+        # Fallback if anything goes wrong
+        return "Working on vulnerability"
 
 
 class CVESolver:
@@ -147,7 +200,35 @@ class CVESolver:
             if activity_callback:
                 activity_callback("Analyzing vulnerability and implementing fix")
             conversation.send_message(fix_message)
-            conversation.run()
+            
+            # Run with periodic activity updates
+            import threading
+            import time
+            
+            # Flag to stop the activity updater
+            stop_activity_updates = threading.Event()
+            
+            def update_activity():
+                """Periodically update activity with latest action."""
+                while not stop_activity_updates.is_set():
+                    if activity_callback:
+                        latest_action = get_latest_action_description(conversation)
+                        activity_callback(latest_action)
+                    time.sleep(2)  # Update every 2 seconds
+            
+            # Start activity updater thread
+            activity_thread = None
+            if activity_callback:
+                activity_thread = threading.Thread(target=update_activity, daemon=True)
+                activity_thread.start()
+            
+            try:
+                conversation.run()
+            finally:
+                # Stop activity updates
+                stop_activity_updates.set()
+                if activity_thread:
+                    activity_thread.join(timeout=1)
             
             # Try to get the fix summary
             if activity_callback:
@@ -166,7 +247,29 @@ class CVESolver:
                 conversation.send_message(
                     "Please provide a brief summary of the changes you made to fix this vulnerability."
                 )
-                conversation.run()
+                
+                # Run with activity updates for summary request
+                stop_activity_updates2 = threading.Event()
+                
+                def update_activity2():
+                    """Periodically update activity with latest action."""
+                    while not stop_activity_updates2.is_set():
+                        if activity_callback:
+                            latest_action = get_latest_action_description(conversation)
+                            activity_callback(latest_action)
+                        time.sleep(2)
+                
+                activity_thread2 = None
+                if activity_callback:
+                    activity_thread2 = threading.Thread(target=update_activity2, daemon=True)
+                    activity_thread2.start()
+                
+                try:
+                    conversation.run()
+                finally:
+                    stop_activity_updates2.set()
+                    if activity_thread2:
+                        activity_thread2.join(timeout=1)
                 result["status"] = "completed_no_summary"
             
             # Final step - ensure PR creation
@@ -179,7 +282,29 @@ class CVESolver:
                 f"3. Push the branch to the remote repository\n"
                 f"4. Create a pull request with title 'Fix {vulnerability.get('id', 'CVE')}: {vulnerability.get('title', 'Security vulnerability')}'"
             )
-            conversation.run()
+            
+            # Run with activity updates for PR creation
+            stop_activity_updates3 = threading.Event()
+            
+            def update_activity3():
+                """Periodically update activity with latest action."""
+                while not stop_activity_updates3.is_set():
+                    if activity_callback:
+                        latest_action = get_latest_action_description(conversation)
+                        activity_callback(latest_action)
+                    time.sleep(2)
+            
+            activity_thread3 = None
+            if activity_callback:
+                activity_thread3 = threading.Thread(target=update_activity3, daemon=True)
+                activity_thread3.start()
+            
+            try:
+                conversation.run()
+            finally:
+                stop_activity_updates3.set()
+                if activity_thread3:
+                    activity_thread3.join(timeout=1)
                     
         except Exception as e:
             result["error"] = str(e)
