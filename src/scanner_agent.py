@@ -81,17 +81,30 @@ class CVEScanner:
             You are a CVE scanner agent. Your task is to:
             
             1. Install Trivy (a vulnerability scanner) in this environment
-            2. Scan the repository at {repo_dir} for vulnerabilities
-            3. Generate a JSON report with vulnerability details
-            4. Save the results to {scanner_dir}/{self.config.vulnerabilities_file}
+            2. Scan the repository at {repo_dir} for vulnerabilities using Trivy
+            3. Parse the Trivy output and extract vulnerability information
+            4. Create a JSON file at {scanner_dir}/{self.config.vulnerabilities_file} with the results
             
-            The JSON output should contain an array of vulnerability objects, each with:
-            - id: CVE identifier
-            - severity: vulnerability severity (CRITICAL, HIGH, MEDIUM, LOW)
-            - title: brief description
-            - description: detailed description
-            - affected_files: list of affected files/packages
-            - fix_recommendation: suggested fix if available
+            IMPORTANT: You MUST create the file {scanner_dir}/{self.config.vulnerabilities_file} with a JSON array of vulnerabilities.
+            
+            The JSON format should be:
+            [
+              {{
+                "id": "CVE-YYYY-NNNN",
+                "severity": "HIGH|MEDIUM|LOW|CRITICAL",
+                "title": "Brief vulnerability title",
+                "description": "Detailed description of the vulnerability",
+                "affected_files": ["path/to/file1", "path/to/file2"],
+                "fix_recommendation": "How to fix this vulnerability"
+              }}
+            ]
+            
+            Steps to follow:
+            1. Run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+            2. Run: trivy fs --format json --output trivy-report.json {repo_dir}
+            3. Parse the trivy-report.json file to extract vulnerabilities
+            4. Convert to the required format and save to {scanner_dir}/{self.config.vulnerabilities_file}
+            5. If no vulnerabilities found, create an empty array: []
             
             Focus on actionable vulnerabilities that can be fixed by updating dependencies or code changes.
             
@@ -103,17 +116,46 @@ class CVEScanner:
             conversation.send_message(scan_message)
             conversation.run()
             
+            # Debug: List files in scanner directory
+            try:
+                files_result = self.workspace.execute_command(f"ls -la {scanner_dir}/")
+                print(f"Files in scanner directory: {files_result}")
+            except Exception as e:
+                print(f"Could not list scanner directory: {e}")
+            
             # Retrieve the vulnerabilities file
             try:
                 result = self.workspace.read_file(f"{scanner_dir}/{self.config.vulnerabilities_file}")
                 vulnerabilities = json.loads(result)
+                print(f"Successfully loaded {len(vulnerabilities)} vulnerabilities from file")
             except Exception as e:
                 print(f"Error reading vulnerabilities file: {e}")
+                
+                # Check if there are any JSON files in the directory
+                try:
+                    json_files = self.workspace.execute_command(f"find {scanner_dir} -name '*.json' -type f")
+                    print(f"JSON files found: {json_files}")
+                    
+                    # Try to read any trivy report files
+                    trivy_files = self.workspace.execute_command(f"find {scanner_dir} -name '*trivy*' -type f")
+                    print(f"Trivy files found: {trivy_files}")
+                except Exception:
+                    pass
+                
                 # Fallback: ask agent to provide the results directly
                 conversation.send_message(
-                    "Please provide the vulnerability scan results as a JSON array in your response."
+                    f"The vulnerabilities.json file was not created at {scanner_dir}/{self.config.vulnerabilities_file}. Please create this file now with the vulnerability scan results as a JSON array. Use this exact format: [{{'id': 'CVE-YYYY-NNNN', 'severity': 'HIGH', 'title': 'Vulnerability title', 'description': 'Description', 'affected_files': ['file.json'], 'fix_recommendation': 'Update package'}}]. If no vulnerabilities were found, create an empty array: []"
                 )
                 conversation.run()
+                
+                # Try to read the file again after the second attempt
+                try:
+                    result = self.workspace.read_file(f"{scanner_dir}/{self.config.vulnerabilities_file}")
+                    vulnerabilities = json.loads(result)
+                    print(f"Successfully loaded {len(vulnerabilities)} vulnerabilities from file after retry")
+                except Exception as retry_error:
+                    print(f"Still could not read vulnerabilities file after retry: {retry_error}")
+                    vulnerabilities = []
                 
         finally:
             # Clean up scanner directory
