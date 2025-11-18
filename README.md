@@ -9,9 +9,27 @@ An automated system for scanning repositories for CVEs (Common Vulnerabilities a
 - **Automated Pull Requests**: Each agent creates a PR for their vulnerability fix
 - **Docker Isolation**: Each agent runs in its own Docker workspace for safety
 - **Configurable Concurrency**: Control the number of parallel agents
-- **Real-time Status Updates**: Progress updates every 5 seconds with detailed agent activities
+- **Real-time Status Updates**: Progress updates every 5 seconds with detailed agent activities showing actual actions (e.g., "Editing file package.json", "Running: npm install")
 - **GitHub Integration**: Automatic branch creation, commits, and PR generation
 - **Comprehensive Reporting**: Detailed JSON reports of scan results and fixes
+
+## Enhanced Status Tracking
+
+The system provides real-time visibility into agent activities with specific action descriptions:
+
+### Agent Activity Types
+- **File Operations**: 
+  - "Viewing file package.json"
+  - "Creating file security-patch.js" 
+  - "Editing file requirements.txt"
+- **Terminal Commands**: 
+  - "Running: npm audit fix"
+  - "Running: pip install --upgrade package==1.2.3"
+- **Other Tools**: 
+  - "Updating task tracker"
+  - "Using browser"
+
+This replaces generic "Analyzing vulnerability" messages with specific, actionable status updates that show exactly what each agent is doing in real-time.
 
 ## Architecture
 
