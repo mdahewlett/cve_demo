@@ -160,7 +160,7 @@ class CVEOrchestrator:
                 print(f"📊 Results: {len(successful_fixes)} fixed, {len(failed_fixes)} failed")
                 
                 # Save remediation results
-                results_file = os.path.join(repo_path, "remediation_results.json")
+                results_file = "remediation_results.json"
                 with open(results_file, 'w') as f:
                     json.dump(fix_results, f, indent=2)
                 print(f"💾 Detailed results saved to {results_file}")
