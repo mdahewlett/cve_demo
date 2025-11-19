@@ -1,12 +1,15 @@
 """CVE Scanner Agent using Trivy."""
 
 import json
+import threading
+import time
 from typing import Dict, List, Any
 
 from openhands.sdk import RemoteWorkspace
 
 from config.config import Config
 from src.agents.base_agent import BaseAgent
+from src.utils.activity_tracker import get_latest_action_description
 
 
 class CVEScanner(BaseAgent):
@@ -34,12 +37,16 @@ class CVEScanner(BaseAgent):
         repo_dir = f"{scanner_dir}/repo"
         
         try:
+            print("🔍 CVE Scanner Status: Setting up workspace")
+            
             # Clone repository to workspace
+            print("🔍 CVE Scanner Status: Cloning repository")
             if not self.clone_repository(repo_url, repo_dir):
                 print(f"Failed to clone repository")
                 return []
             
             # Create agent with default tools
+            print("🔍 CVE Scanner Status: Initializing AI agent")
             agent, conversation = self.create_agent_conversation()
             
             # Send scanning instructions to the agent
@@ -49,13 +56,16 @@ class CVEScanner(BaseAgent):
                 vulnerabilities_file=self.config.vulnerabilities_file
             )
             
-            # Run the conversation (now silent due to SilentVisualizer)
+            print("🔍 CVE Scanner Status: Starting vulnerability scan")
             conversation.send_message(scan_message)
-            conversation.run()
+            
+            # Run with periodic status updates
+            self._run_with_status_updates(conversation)
             
             # Debug: List files in scanner directory
             self._debug_scanner_directory(scanner_dir)
             
+            print("🔍 CVE Scanner Status: Processing scan results")
             # Retrieve the vulnerabilities file
             vulnerabilities = self._retrieve_vulnerabilities(scanner_dir, conversation)
                 
@@ -64,6 +74,29 @@ class CVEScanner(BaseAgent):
             self.cleanup_directory(scanner_dir)
                 
         return vulnerabilities
+    
+    def _run_with_status_updates(self, conversation):
+        """Run conversation with periodic status updates."""
+        # Flag to stop the status updater
+        stop_status_updates = threading.Event()
+        
+        def update_status():
+            """Periodically update status with latest action."""
+            while not stop_status_updates.is_set():
+                latest_action = get_latest_action_description(conversation)
+                print(f"🔍 CVE Scanner Status: {latest_action}")
+                time.sleep(self.config.status_update_interval)
+        
+        # Start status updater thread
+        status_thread = threading.Thread(target=update_status, daemon=True)
+        status_thread.start()
+        
+        try:
+            conversation.run()
+        finally:
+            # Stop status updates
+            stop_status_updates.set()
+            status_thread.join(timeout=1)
     
     def _debug_scanner_directory(self, scanner_dir: str):
         """Debug helper to list files in scanner directory."""
@@ -106,12 +139,13 @@ class CVEScanner(BaseAgent):
     
     def _fallback_vulnerability_retrieval(self, scanner_dir: str, conversation) -> List[Dict[str, Any]]:
         """Fallback method to retrieve vulnerabilities when initial attempt fails."""
+        print("🔍 CVE Scanner Status: Retrying vulnerability extraction")
         fallback_message = self.prompt_manager.get_scanner_fallback_prompt(
             scanner_dir=scanner_dir,
             vulnerabilities_file=self.config.vulnerabilities_file
         )
         conversation.send_message(fallback_message)
-        conversation.run()
+        self._run_with_status_updates(conversation)
         
         # Try to read the file again after the second attempt
         try:
