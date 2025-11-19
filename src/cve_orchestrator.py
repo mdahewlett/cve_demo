@@ -17,8 +17,8 @@ configure_silent_logging()
 
 from openhands.sdk import RemoteWorkspace, LocalWorkspace
 from config.config import Config
-from src.scanner_agent import CVEScanner
-from src.solver_agent import ParallelCVESolver
+from src.agents.cve_scanner import CVEScanner
+from src.agents.parallel_solver import ParallelCVESolver
 import tempfile
 import requests
 

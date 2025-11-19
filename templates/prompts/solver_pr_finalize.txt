@@ -1,0 +1,5 @@
+Please ensure you have created a pull request for your fix. If you haven't already, please:
+1. Create and checkout a new branch named 'fix-{{ vulnerability.id | lower }}'
+2. Commit your changes with a descriptive message
+3. Push the branch to the remote repository
+4. Create a pull request with title 'Fix {{ vulnerability.id }}: {{ vulnerability.title }}'

@@ -1,0 +1,32 @@
+You are a CVE scanner agent. Your task is to:
+
+1. Install Trivy (a vulnerability scanner) in this environment
+2. Scan the repository at {{ repo_dir }} for vulnerabilities using Trivy
+3. Parse the Trivy output and extract vulnerability information
+4. Create a JSON file at {{ scanner_dir }}/{{ vulnerabilities_file }} with the results
+
+IMPORTANT: You MUST create the file {{ scanner_dir }}/{{ vulnerabilities_file }} with a JSON array of vulnerabilities.
+
+The JSON format should be:
+[
+  {
+    "id": "CVE-YYYY-NNNN",
+    "severity": "HIGH|MEDIUM|LOW|CRITICAL",
+    "title": "Brief vulnerability title",
+    "description": "Detailed description of the vulnerability",
+    "affected_files": ["path/to/file1", "path/to/file2"],
+    "fix_recommendation": "How to fix this vulnerability"
+  }
+]
+
+Steps to follow:
+1. Run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+2. Run: trivy fs --format json --output trivy-report.json {{ repo_dir }}
+3. Parse the trivy-report.json file to extract vulnerabilities
+4. Convert to the required format and save to {{ scanner_dir }}/{{ vulnerabilities_file }}
+5. If no vulnerabilities found, create an empty array: []
+
+Focus on actionable vulnerabilities that can be fixed by updating dependencies or code changes.
+
+You are working in directory: {{ scanner_dir }}
+Repository to scan: {{ repo_dir }}
