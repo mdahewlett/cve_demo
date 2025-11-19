@@ -32,6 +32,10 @@ def get_latest_action_description(conversation: Conversation) -> str:
                 elif tool_name == "terminal":
                     command = getattr(action, 'command', '')
                     if command:
+                        # Strip everything up to and including the first && if present
+                        if '&&' in command:
+                            command = command.split('&&', 1)[1].strip()
+                        
                         # Truncate long commands
                         cmd_preview = command[:50] + "..." if len(command) > 50 else command
                         return f"Running: {cmd_preview}"
