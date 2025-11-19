@@ -13,3 +13,4 @@ python-json-logger>=3.0.0
 # Additional utilities
 click>=8.0.0
 rich>=13.0.0
+jinja2>=3.0.0

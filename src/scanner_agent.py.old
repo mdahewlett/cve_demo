@@ -12,6 +12,7 @@ from openhands.sdk import LLM, Agent, Conversation, RemoteWorkspace
 from openhands.tools.preset.default import get_default_tools
 
 from config.config import Config
+from src.utils.prompt_manager import get_prompt_manager
 
 
 class CVEScanner:
@@ -20,6 +21,7 @@ class CVEScanner:
     def __init__(self, config: Config, workspace: RemoteWorkspace):
         self.config = config
         self.workspace = workspace
+        self.prompt_manager = get_prompt_manager()
         self.llm = LLM(
             usage_id="cve_scanner",
             model=config.llm_model,
@@ -77,40 +79,11 @@ class CVEScanner:
             )
             
             # Send scanning instructions to the agent
-            scan_message = f"""
-            You are a CVE scanner agent. Your task is to:
-            
-            1. Install Trivy (a vulnerability scanner) in this environment
-            2. Scan the repository at {repo_dir} for vulnerabilities using Trivy
-            3. Parse the Trivy output and extract vulnerability information
-            4. Create a JSON file at {scanner_dir}/{self.config.vulnerabilities_file} with the results
-            
-            IMPORTANT: You MUST create the file {scanner_dir}/{self.config.vulnerabilities_file} with a JSON array of vulnerabilities.
-            
-            The JSON format should be:
-            [
-              {{
-                "id": "CVE-YYYY-NNNN",
-                "severity": "HIGH|MEDIUM|LOW|CRITICAL",
-                "title": "Brief vulnerability title",
-                "description": "Detailed description of the vulnerability",
-                "affected_files": ["path/to/file1", "path/to/file2"],
-                "fix_recommendation": "How to fix this vulnerability"
-              }}
-            ]
-            
-            Steps to follow:
-            1. Run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
-            2. Run: trivy fs --format json --output trivy-report.json {repo_dir}
-            3. Parse the trivy-report.json file to extract vulnerabilities
-            4. Convert to the required format and save to {scanner_dir}/{self.config.vulnerabilities_file}
-            5. If no vulnerabilities found, create an empty array: []
-            
-            Focus on actionable vulnerabilities that can be fixed by updating dependencies or code changes.
-            
-            You are working in directory: {scanner_dir}
-            Repository to scan: {repo_dir}
-            """
+            scan_message = self.prompt_manager.get_scanner_main_prompt(
+                repo_dir=repo_dir,
+                scanner_dir=scanner_dir,
+                vulnerabilities_file=self.config.vulnerabilities_file
+            )
             
             # Run the conversation (now silent due to SilentVisualizer)
             conversation.send_message(scan_message)
@@ -146,9 +119,11 @@ class CVEScanner:
                     pass
                 
                 # Fallback: ask agent to provide the results directly
-                conversation.send_message(
-                    f"The vulnerabilities.json file was not created at {scanner_dir}/{self.config.vulnerabilities_file}. Please create this file now with the vulnerability scan results as a JSON array. Use this exact format: [{{'id': 'CVE-YYYY-NNNN', 'severity': 'HIGH', 'title': 'Vulnerability title', 'description': 'Description', 'affected_files': ['file.json'], 'fix_recommendation': 'Update package'}}]. If no vulnerabilities were found, create an empty array: []"
+                fallback_message = self.prompt_manager.get_scanner_fallback_prompt(
+                    scanner_dir=scanner_dir,
+                    vulnerabilities_file=self.config.vulnerabilities_file
                 )
+                conversation.send_message(fallback_message)
                 conversation.run()
                 
                 # Try to read the file again after the second attempt
